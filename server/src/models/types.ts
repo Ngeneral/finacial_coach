@@ -219,6 +219,50 @@ export interface CrossCategoryTension {
 }
 
 // ---------------------------------------------------------------------------
+// Account expansion prompts (Section 3) — contextual, not blanket, linking
+// ---------------------------------------------------------------------------
+
+export type AccountExpansionStatus = "pending" | "linked" | "dismissed";
+
+export interface AccountExpansionPrompt {
+  id: string;
+  createdAt: string;
+  suggestedKind: "credit_card" | "loan";
+  /** The recurring obligation observed in checking that tipped us off — e.g.
+   * "Rewards Credit Card Payment" — so the ask can reference something the
+   * user's own data actually showed. */
+  triggerObligationLabel: string;
+  message: string; // the contextual, specific disclosure echo (Section 2/3)
+  status: AccountExpansionStatus;
+  deliveredAt?: string;
+  resolvedAt?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Credit bureau consent (Section 3) — separate, later, triggered consent
+// ---------------------------------------------------------------------------
+
+export type CreditBureauConsentStatus = "not_eligible" | "eligible" | "offered" | "granted" | "declined";
+
+export interface CreditReportSummary {
+  pulledAt: string;
+  // A mock, illustrative range — never a precise invented score.
+  scoreRangeLabel: string;
+  tradelineCount: number;
+  utilizationNote: string;
+}
+
+export interface CreditBureauConsentState {
+  status: CreditBureauConsentStatus;
+  eligibilityReason?: string; // plain-language, tied to what the profile actually shows
+  offeredAt?: string;
+  grantedAt?: string;
+  declinedAt?: string;
+  scope?: string; // what the pull covers, disclosed up front
+  report?: CreditReportSummary;
+}
+
+// ---------------------------------------------------------------------------
 // The Reconciled Baseline Profile (Objective 9) — the living artifact
 // ---------------------------------------------------------------------------
 
@@ -251,11 +295,10 @@ export interface ReconciledBaselineProfile {
 
   linkedAccounts: LinkedAccount[];
   onboardingAnswers: OnboardingAnswer[];
+  accountExpansionPrompts: AccountExpansionPrompt[];
+  creditBureauConsent: CreditBureauConsentState;
 
   // gates: the strategy-resolution engine (Section 7) must never run on a
   // partial profile
   reconciliationComplete: boolean;
-
-  // "creditors" step from Section 3 — separate, later consent
-  creditBureauConsent?: { grantedAt: string; scope: string };
 }

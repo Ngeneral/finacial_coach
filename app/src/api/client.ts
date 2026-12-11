@@ -25,9 +25,35 @@ export const api = {
   getOnboardingStatus: (userId: string) => request<{ answers: any[]; complete: boolean }>(`/users/${userId}/onboarding/status`),
 
   createLinkToken: (userId: string) => request<{ linkToken: string }>(`/users/${userId}/plaid/link-token`, { method: "POST" }),
-  exchangePublicToken: (userId: string, publicToken: string, linkTrigger?: string) =>
-    request(`/users/${userId}/plaid/exchange`, { method: "POST", body: JSON.stringify({ publicToken, linkTrigger }) }),
+  exchangePublicToken: (
+    userId: string,
+    publicToken: string,
+    linkTrigger?: string,
+    accountKinds?: string[],
+    expansionPromptId?: string
+  ) =>
+    request<{ profile: any; spendingMap: any }>(`/users/${userId}/plaid/exchange`, {
+      method: "POST",
+      body: JSON.stringify({ publicToken, linkTrigger, accountKinds, expansionPromptId }),
+    }),
   getAccounts: (userId: string) => request<{ accounts: any[] }>(`/users/${userId}/accounts`),
+
+  // Section 3 — contextual account-expansion prompts.
+  getNextExpansionPrompt: (userId: string) => request<{ prompt: any | null }>(`/users/${userId}/accounts/expansion-prompts/next`),
+  deliverExpansionPrompt: (userId: string, promptId: string) =>
+    request(`/users/${userId}/accounts/expansion-prompts/${promptId}/deliver`, { method: "POST" }),
+  dismissExpansionPrompt: (userId: string, promptId: string) =>
+    request(`/users/${userId}/accounts/expansion-prompts/${promptId}/dismiss`, { method: "POST" }),
+
+  // Section 3 — credit bureau consent (separate, later, triggered step).
+  getCreditBureauStatus: (userId: string) => request<{ consent: any }>(`/users/${userId}/credit-bureau/status`),
+  offerCreditBureauConsent: (userId: string) =>
+    request<{ offer: { message: string }; consent: any }>(`/users/${userId}/credit-bureau/offer`, { method: "POST" }),
+  respondToCreditBureauConsent: (userId: string, granted: boolean) =>
+    request<{ consent: any }>(`/users/${userId}/credit-bureau/consent`, {
+      method: "POST",
+      body: JSON.stringify({ granted }),
+    }),
 
   getProfileSummary: (userId: string) => request<any>(`/users/${userId}/profile/summary`),
   getProfileFull: (userId: string) => request<any>(`/users/${userId}/profile/full`),

@@ -6,6 +6,7 @@ import { reconciliationRouter } from "./reconciliation/reconciliation.routes.js"
 import { autonomyRouter } from "./autonomy/autonomy.routes.js";
 import { strategyEngineRouter } from "./strategyEngine/strategyEngine.routes.js";
 import { agentRouter } from "./agent/agent.routes.js";
+import { creditBureauRouter } from "./creditBureau/creditBureau.routes.js";
 
 const app = express();
 app.use(cors());
@@ -19,6 +20,7 @@ app.use("/api", reconciliationRouter);
 app.use("/api", autonomyRouter);
 app.use("/api", strategyEngineRouter);
 app.use("/api", agentRouter);
+app.use("/api", creditBureauRouter);
 
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error(err);

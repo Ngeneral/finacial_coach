@@ -57,7 +57,7 @@ export async function runAgentTurn(
 
     const toolResults: Anthropic.ToolResultBlockParam[] = [];
     for (const block of toolUseBlocks) {
-      const output = dispatchTool(profile, block.name, block.input);
+      const output = await dispatchTool(profile, block.name, block.input);
       toolCalls.push({ name: block.name, input: block.input, output });
       toolResults.push({
         type: "tool_result",

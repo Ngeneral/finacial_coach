@@ -4,6 +4,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { theme } from "../theme/theme";
 import { useSession } from "../state/SessionContext";
 import { api } from "../api/client";
+import { AccountExpansionCard } from "../components/AccountExpansionCard";
+import { CreditBureauConsentCard } from "../components/CreditBureauConsentCard";
 
 /**
  * Section 8: dashboard-first home screen, not a pure chat feed. A visual
@@ -14,6 +16,8 @@ export function DashboardScreen() {
   const { userId } = useSession();
   const [profile, setProfile] = useState<any | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [expansionPrompt, setExpansionPrompt] = useState<any | null>(null);
+  const [creditBureauOffer, setCreditBureauOffer] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -21,12 +25,49 @@ export function DashboardScreen() {
       setProfile(full);
     } catch {
       // no linked accounts yet
+      return;
+    }
+
+    try {
+      const { prompt } = await api.getNextExpansionPrompt(userId);
+      setExpansionPrompt(prompt);
+    } catch {
+      setExpansionPrompt(null);
+    }
+
+    try {
+      const { consent } = await api.getCreditBureauStatus(userId);
+      if (consent.status === "eligible") {
+        const { offer } = await api.offerCreditBureauConsent(userId);
+        setCreditBureauOffer(offer.message);
+      } else {
+        setCreditBureauOffer(null);
+      }
+    } catch {
+      setCreditBureauOffer(null);
     }
   }, [userId]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  const linkExpandedAccount = async () => {
+    if (!expansionPrompt) return;
+    await api.exchangePublicToken(userId, "mock-public-token", "contextual_prompt", [expansionPrompt.suggestedKind], expansionPrompt.id);
+    await load();
+  };
+
+  const dismissExpandedAccount = async () => {
+    if (!expansionPrompt) return;
+    await api.dismissExpansionPrompt(userId, expansionPrompt.id);
+    setExpansionPrompt(null);
+  };
+
+  const respondToCreditBureau = async (granted: boolean) => {
+    await api.respondToCreditBureauConsent(userId, granted);
+    setCreditBureauOffer(null);
+  };
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -51,6 +92,22 @@ export function DashboardScreen() {
       <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.accent} />}>
         <Text style={styles.heading}>Your money, at a glance</Text>
 
+        {expansionPrompt ? (
+          <View style={{ paddingHorizontal: theme.spacing(2) }}>
+            <AccountExpansionCard message={expansionPrompt.message} onLink={linkExpandedAccount} onNotNow={dismissExpandedAccount} />
+          </View>
+        ) : null}
+
+        {creditBureauOffer ? (
+          <View style={{ paddingHorizontal: theme.spacing(2) }}>
+            <CreditBureauConsentCard
+              message={creditBureauOffer}
+              onGrant={() => respondToCreditBureau(true)}
+              onDecline={() => respondToCreditBureau(false)}
+            />
+          </View>
+        ) : null}
+
         <View style={styles.tileRow}>
           <StatTile label="Net monthly flow" value={`$${Math.round(netFlow)}`} />
           <StatTile label="Discretionary/mo" value={`$${Math.round(discretionary)}`} />
@@ -71,6 +128,14 @@ export function DashboardScreen() {
             <Text style={styles.subtle}>Total owed: ${totalDebt.toLocaleString()}</Text>
           )}
         </Section>
+
+        {profile.creditBureauConsent?.status === "granted" && profile.creditBureauConsent.report ? (
+          <Section title="Credit report (soft pull)">
+            <Row left="Score range" right={profile.creditBureauConsent.report.scoreRangeLabel} />
+            <Row left="Tradelines" right={String(profile.creditBureauConsent.report.tradelineCount)} />
+            <Text style={styles.subtle}>{profile.creditBureauConsent.report.utilizationNote}</Text>
+          </Section>
+        ) : null}
 
         <Section title="Protected spending">
           {(profile.identityAndGoals?.protectedSpending?.value ?? []).map((p: string) => (

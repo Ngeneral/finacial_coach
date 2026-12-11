@@ -5,6 +5,8 @@ import { useSession } from "../state/SessionContext";
 import { api } from "../api/client";
 import { ReconciliationCard } from "./ReconciliationCard";
 import { ActionOfferCard } from "./ActionOfferCard";
+import { AccountExpansionCard } from "./AccountExpansionCard";
+import { CreditBureauConsentCard } from "./CreditBureauConsentCard";
 
 type ChatMessage = {
   role: "user" | "assistant";
@@ -18,7 +20,7 @@ type ChatMessage = {
  * delivered — rendered as a pull-up drawer over whatever screen is active.
  */
 export function ChatDrawer() {
-  const { userId } = useSession();
+  const { userId, refreshProfile } = useSession();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -69,7 +71,7 @@ export function ChatDrawer() {
                   <View style={[styles.bubble, m.role === "user" ? styles.bubbleUser : styles.bubbleAssistant]}>
                     <Text style={styles.bubbleText}>{m.text}</Text>
                   </View>
-                  {renderToolCards(m.toolCalls)}
+                  {renderToolCards(m.toolCalls, userId, refreshProfile)}
                 </View>
               ))}
               {sending ? <ActivityIndicator color={theme.colors.accent} /> : null}
@@ -95,9 +97,42 @@ export function ChatDrawer() {
   );
 }
 
-function renderToolCards(toolCalls?: { name: string; output: any }[]) {
+function renderToolCards(toolCalls: { name: string; output: any }[] | undefined, userId: string, onAction: () => void) {
   if (!toolCalls) return null;
   return toolCalls.map((tc, i) => {
+    if (tc.name === "get_next_account_expansion_prompt" && tc.output?.message && tc.output?.id) {
+      const prompt = tc.output;
+      return (
+        <AccountExpansionCard
+          key={i}
+          message={prompt.message}
+          onLink={async () => {
+            await api.exchangePublicToken(userId, "mock-public-token", "contextual_prompt", [prompt.suggestedKind], prompt.id);
+            onAction();
+          }}
+          onNotNow={async () => {
+            await api.dismissExpansionPrompt(userId, prompt.id);
+            onAction();
+          }}
+        />
+      );
+    }
+    if (tc.name === "get_credit_bureau_offer" && tc.output?.message) {
+      return (
+        <CreditBureauConsentCard
+          key={i}
+          message={tc.output.message}
+          onGrant={async () => {
+            await api.respondToCreditBureauConsent(userId, true);
+            onAction();
+          }}
+          onDecline={async () => {
+            await api.respondToCreditBureauConsent(userId, false);
+            onAction();
+          }}
+        />
+      );
+    }
     if (tc.name === "get_next_reconciliation_finding" && tc.output?.observedPattern) {
       return (
         <ReconciliationCard

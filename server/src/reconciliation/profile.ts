@@ -5,6 +5,8 @@ import { buildSpendingMap, type SpendingMapResult } from "./spendingMap.js";
 import { reconcileStatedVsBehavior } from "./reconcile.js";
 import { detectAnomalies } from "./anomalyDetection.js";
 import { isOnboardingComplete } from "../onboarding/onboardingService.js";
+import { detectAccountExpansionOpportunities } from "./accountExpansion.js";
+import { maybeOfferCreditBureauConsent } from "../creditBureau/creditBureauConsent.js";
 
 /**
  * Objective 9 — orchestrates objectives 1, 3, 5, 7 into an update of the
@@ -25,21 +27,43 @@ export async function runReconciliationPipeline(
   const endDate = new Date().toISOString().slice(0, 10);
   const startDate = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
 
-  let allTransactions: Awaited<ReturnType<PlaidAdapter["getTransactions"]>> = [];
-  let allLiabilities: Awaited<ReturnType<PlaidAdapter["getLiabilities"]>> = [];
-  let allAccounts: Awaited<ReturnType<PlaidAdapter["getAccounts"]>> = [];
+  type AccountRow = Awaited<ReturnType<PlaidAdapter["getAccounts"]>>[number];
+  type TransactionRow = Awaited<ReturnType<PlaidAdapter["getTransactions"]>>[number];
+  type LiabilityRow = Awaited<ReturnType<PlaidAdapter["getLiabilities"]>>[number];
 
-  for (const account of profile.linkedAccounts) {
-    const accessToken = account.plaidItemId; // demo: item id doubles as the stored access token reference
+  // Only accounts the user has actually linked ever feed the baseline —
+  // a Plaid Item can carry more accounts than the user chose to share
+  // (Section 3: onboarding links checking/savings only; a credit card or
+  // loan on the same item isn't visible to us until a contextual prompt
+  // gets accepted), so everything the adapter returns is filtered down to
+  // `profile.linkedAccounts` before it touches any objective below.
+  //
+  // Each distinct link (onboarding, then a later contextual-prompt link)
+  // can be its own Plaid Item, so we fetch per item and dedupe by id —
+  // necessary because a mock/sandbox item can echo back accounts another
+  // item already reported.
+  const linkedAccountIds = new Set(profile.linkedAccounts.map((a) => a.plaidAccountId));
+  const uniqueItemIds = [...new Set(profile.linkedAccounts.map((a) => a.plaidItemId))];
+
+  const accountsById = new Map<string, AccountRow>();
+  const transactionsById = new Map<string, TransactionRow>();
+  const liabilitiesByAccountId = new Map<string, LiabilityRow>();
+
+  for (const itemId of uniqueItemIds) {
+    const accessToken = itemId; // demo: item id doubles as the stored access token reference
     const [accounts, transactions, liabilities] = await Promise.all([
       plaidAdapter.getAccounts(accessToken),
       plaidAdapter.getTransactions(accessToken, { startDate, endDate }),
       plaidAdapter.getLiabilities(accessToken),
     ]);
-    allAccounts = accounts;
-    allTransactions = transactions;
-    allLiabilities = liabilities;
+    for (const a of accounts) if (linkedAccountIds.has(a.accountId)) accountsById.set(a.accountId, a);
+    for (const t of transactions) if (linkedAccountIds.has(t.accountId)) transactionsById.set(t.id, t);
+    for (const l of liabilities) if (linkedAccountIds.has(l.accountId)) liabilitiesByAccountId.set(l.accountId, l);
   }
+
+  const allAccounts = [...accountsById.values()];
+  const allTransactions = [...transactionsById.values()];
+  const allLiabilities = [...liabilitiesByAccountId.values()];
 
   // Objective 1
   profile.cashFlow = buildCashFlowBaseline(allTransactions);
@@ -56,6 +80,17 @@ export async function runReconciliationPipeline(
   // Objective 7
   const anomalies = detectAnomalies(allTransactions, profile.anomalyLog);
   profile.anomalyLog.push(...anomalies);
+
+  // Section 3 — a recurring payment in checking to an account kind that
+  // isn't linked yet becomes a contextual expansion prompt, not a blanket ask.
+  const expansionPrompts = detectAccountExpansionOpportunities(profile, profile.cashFlow.fixedObligations);
+  profile.accountExpansionPrompts.push(...expansionPrompts);
+
+  // Section 3 — credit bureau consent eligibility. This only ever updates
+  // the eligibility flag; it never auto-surfaces the actual offer (see
+  // creditBureauConsent.ts for why) and never touches a decision the user
+  // already made.
+  maybeOfferCreditBureauConsent(profile);
 
   // Gate for Section 7's Strategy-Resolution Engine.
   profile.reconciliationComplete =

@@ -11,6 +11,8 @@ import { recordFirstCheckpoint } from "../reconciliation/permissionCheckpoint.js
 import { logAutonomyAction } from "../autonomy/trustDynamics.js";
 import { getCategoryState, ACTION_CATEGORY_REGISTRY } from "../autonomy/tiers.js";
 import { resolveDebtVsAlternativeUse, ProfileNotReconciledError } from "../strategyEngine/strategyResolutionEngine.js";
+import { getNextExpansionPromptToShow, markExpansionPromptDelivered, dismissExpansionPrompt } from "../reconciliation/accountExpansion.js";
+import { offerCreditBureauConsent, recordCreditBureauConsentResponse } from "../creditBureau/creditBureauConsent.js";
 
 /**
  * Tool-calling surface for the agent orchestration layer. Every tool reads
@@ -132,6 +134,45 @@ export const AGENT_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: "get_next_account_expansion_prompt",
+    description:
+      "Get the next contextual account-linking prompt (Section 3) — e.g. a recurring credit-card payment seen in checking with no credit card linked yet. Returns null if none is pending. Only ever surface one at a time, and never as a blanket 'link everything' ask.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "mark_expansion_prompt_delivered",
+    description: "Mark an account-expansion prompt as delivered after presenting it to the user this turn.",
+    input_schema: {
+      type: "object",
+      properties: { promptId: { type: "string" } },
+      required: ["promptId"],
+    },
+  },
+  {
+    name: "dismiss_expansion_prompt",
+    description: "The user doesn't want to link that account right now. This never gets re-asked automatically.",
+    input_schema: {
+      type: "object",
+      properties: { promptId: { type: "string" } },
+      required: ["promptId"],
+    },
+  },
+  {
+    name: "get_credit_bureau_offer",
+    description:
+      "Surface the credit-bureau soft-pull consent offer (Section 3) if the profile is currently eligible (debt is showing as an active concern). Returns an error/null if not eligible or already offered/decided — never push this on your own judgment outside of what this tool reports.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "record_credit_bureau_consent",
+    description: "Record the user's yes/no on the credit-bureau soft-pull offer. Only call this right after presenting the offer from get_credit_bureau_offer.",
+    input_schema: {
+      type: "object",
+      properties: { granted: { type: "boolean" } },
+      required: ["granted"],
+    },
+  },
+  {
     name: "run_strategy_resolution",
     description:
       "Run the three-layer Strategy-Resolution Engine on a debt-vs-alternative-use question. Only works once the profile is fully reconciled — will return an error otherwise, which should be explained to the user plainly (more history is needed first), never worked around.",
@@ -147,7 +188,7 @@ export const AGENT_TOOLS: Anthropic.Tool[] = [
   },
 ];
 
-export function dispatchTool(profile: ReconciledBaselineProfile, name: string, input: any): unknown {
+export async function dispatchTool(profile: ReconciledBaselineProfile, name: string, input: any): Promise<unknown> {
   switch (name) {
     case "get_profile_summary":
       return buildSimplifiedProfileView(profile);
@@ -216,6 +257,22 @@ export function dispatchTool(profile: ReconciledBaselineProfile, name: string, i
         reasoning: input.reasoning,
         outcome: input.outcome,
       });
+
+    case "get_next_account_expansion_prompt":
+      return getNextExpansionPromptToShow(profile) ?? { message: "No account-linking prompt pending right now." };
+
+    case "mark_expansion_prompt_delivered":
+      return markExpansionPromptDelivered(profile, input.promptId) ?? { error: "Prompt not found." };
+
+    case "dismiss_expansion_prompt":
+      return dismissExpansionPrompt(profile, input.promptId) ?? { error: "Prompt not found." };
+
+    case "get_credit_bureau_offer":
+      return offerCreditBureauConsent(profile) ?? { message: "Not currently eligible to be offered." };
+
+    case "record_credit_bureau_consent":
+      await recordCreditBureauConsentResponse(profile, input.granted);
+      return profile.creditBureauConsent;
 
     case "run_strategy_resolution": {
       try {

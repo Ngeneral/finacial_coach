@@ -35,6 +35,8 @@ export function createEmptyProfile(userId: string): ReconciledBaselineProfile {
     crossCategoryTensions: [],
     linkedAccounts: [],
     onboardingAnswers: [],
+    accountExpansionPrompts: [],
+    creditBureauConsent: { status: "not_eligible" },
     reconciliationComplete: false,
   };
 }
