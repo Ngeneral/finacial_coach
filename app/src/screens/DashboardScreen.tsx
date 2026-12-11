@@ -67,6 +67,7 @@ export function DashboardScreen() {
   const respondToCreditBureau = async (granted: boolean) => {
     await api.respondToCreditBureauConsent(userId, granted);
     setCreditBureauOffer(null);
+    await load();
   };
 
   const onRefresh = async () => {
